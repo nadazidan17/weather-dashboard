@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>حالة الطقس | Weather Dashboard</title>
+<meta name="description" content="لوحة طقس عربية: بحث عن أي مدينة بالعربي أو الإنجليزي، الحالة الحالية، وتوقعات خمسة أيام من Open-Meteo.">
+<style>
+  :root{
+    --bg:#eef4fb; --panel:#ffffff; --ink:#0f172a; --muted:#64748b; --line:#e2e8f0;
+    --brand:#1d4ed8; --brand-soft:#e8efff; --sky:#0ea5e9;
+    --radius:18px; --shadow:0 1px 2px rgba(15,23,42,.05),0 10px 30px rgba(15,23,42,.07);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  html{background:#e9f0fa}
+  body{
+    background:linear-gradient(180deg,#eef4fb 0%,#e6eef9 100%);
+    background-attachment:fixed;
+    color:var(--ink); min-height:100vh;
+    font-family:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+    font-size:16px; line-height:1.6;
+  }
+  .wrap{max-width:920px;margin:0 auto;padding:24px 16px 56px}
+  header.top{margin-bottom:18px}
+  h1{font-size:clamp(22px,4vw,30px);margin:0 0 4px;letter-spacing:-.2px}
+  .sub{margin:0 0 16px;color:var(--muted);font-size:14px}
+
+  .search{display:flex;gap:8px}
+  .search input{
+    flex:1 1 auto;min-width:0;font:inherit;font-size:16px;padding:12px 14px;border-radius:12px;
+    border:1px solid var(--line);background:#fff;color:var(--ink);
+  }
+  .search input:focus{outline:2px solid #bcd3ff;outline-offset:1px;border-color:var(--brand)}
+  .search button{
+    font:inherit;font-size:15px;font-weight:700;border:0;border-radius:12px;padding:12px 20px;
+    background:var(--brand);color:#fff;cursor:pointer;white-space:nowrap;
+  }
+  .search button:hover{background:#1a43b8}
+  .search button:disabled{opacity:.6;cursor:progress}
+
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .chip{
+    font:inherit;font-size:13.5px;font-weight:600;padding:7px 14px;border-radius:999px;
+    border:1px solid #d6e2f5;background:#fff;color:#334155;cursor:pointer;
+  }
+  .chip:hover{border-color:var(--brand);color:var(--brand)}
+
+  .status{margin:16px 0 0;padding:12px 14px;border-radius:12px;font-size:14px;display:none}
+  .status.show{display:block}
+  .status.error{background:#fff4e5;border:1px solid #f6d9a8;color:#8a5a00}
+  .status.info{background:var(--brand-soft);border:1px solid #cddfff;color:#1e3a8a}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:20px;margin-top:16px}
+  .current{display:grid;grid-template-columns:1fr auto;gap:18px;align-items:center}
+  .place{margin:0;font-size:15px;color:var(--muted);font-weight:600}
+  .temp{margin:2px 0 0;font-size:clamp(44px,10vw,64px);font-weight:800;letter-spacing:-2px;line-height:1.05}
+  .cond{margin:0;font-size:16px;font-weight:600;color:#334155}
+  .big-icon{color:#0284c7;line-height:0}
+  .big-icon svg{width:clamp(64px,12vw,88px);height:auto}
+  .day .icon{color:#0284c7;line-height:1;margin:2px 0 4px}
+  .day .icon svg{width:28px;height:28px}
+  .details{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:18px;border-top:1px solid var(--line);padding-top:16px}
+  .detail{background:#f8fafc;border-radius:12px;padding:10px 12px}
+  .detail span{display:block;color:var(--muted);font-size:12.5px;margin-bottom:2px}
+  .detail strong{font-size:16px;font-weight:700}
+
+  h2{font-size:16px;margin:0 0 12px}
+  .forecast{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+  .day{background:#f8fafc;border:1px solid var(--line);border-radius:14px;padding:12px 8px;text-align:center}
+  .day .name{font-size:13px;font-weight:700;color:#334155}
+  .day .date{font-size:11.5px;color:var(--muted);margin-bottom:6px}
+  .day .max{font-weight:700;font-size:15px}
+  .day .min{color:var(--muted);font-size:13px}
+  .day .rain{color:#0369a1;font-size:11.5px;margin-top:2px}
+
+  footer.foot{margin-top:18px;color:var(--muted);font-size:12.5px;display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:space-between}
+  .skeleton{color:var(--muted);font-size:14px;padding:22px 0;text-align:center}
+
+  @media (max-width:720px){
+    .details{grid-template-columns:repeat(2,1fr)}
+    .forecast{grid-template-columns:repeat(2,1fr)}
+    .forecast .day:last-child{grid-column:1/-1}
+  }
+  @media (max-width:420px){
+    .search{flex-direction:column}
+    .search button{width:100%}
+    .current{grid-template-columns:1fr;gap:8px}
+    .big-icon{font-size:56px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>حالة الطقس</h1>
+    <p class="sub">اكتب اسم أي مدينة بالعربي أو الإنجليزي، أو اختار مدينة سريعة.</p>
+    <form id="searchForm" class="search" role="search">
+      <input id="cityInput" type="search" placeholder="مثال: القاهرة أو Alexandria" autocomplete="off" aria-label="اسم المدينة">
+      <button id="searchBtn" type="submit">بحث</button>
+    </form>
+    <div class="chips" id="chips" aria-label="مدن سريعة"></div>
+  </header>
+
+  <div id="status" class="status" role="alert"></div>
+
+  <section class="panel" aria-live="polite">
+    <div id="currentBox">
+      <p class="skeleton">جاري تحميل الطقس…</p>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>توقعات خمسة أيام</h2>
+    <div id="forecast" class="forecast">
+      <p class="skeleton">جاري التحميل…</p>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <span>البيانات من <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> — مجانًا بدون مفتاح.</span>
+    <span id="updated"></span>
+  </footer>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var QUICK = [
+    { label: 'القاهرة', query: 'Cairo' },
+    { label: 'الإسكندرية', query: 'Alexandria' },
+    { label: 'المنصورة', query: 'Mansoura' },
+    { label: 'الرياض', query: 'Riyadh' },
+    { label: 'دبي', query: 'Dubai' },
+    { label: 'لندن', query: 'London' }
+  ];
+
+  var WMO = {
+    0: ['صافي', 'sun'], 1: ['صافي إلى حد كبير', 'partly'], 2: ['غائم جزئيًا', 'partly'], 3: ['غائم', 'cloud'],
+    45: ['ضباب', 'fog'], 48: ['ضباب متجمد', 'fog'],
+    51: ['رذاذ خفيف', 'drizzle'], 53: ['رذاذ', 'drizzle'], 55: ['رذاذ كثيف', 'drizzle'],
+    56: ['رذاذ متجمد', 'drizzle'], 57: ['رذاذ متجمد كثيف', 'drizzle'],
+    61: ['مطر خفيف', 'rain'], 63: ['مطر', 'rain'], 65: ['مطر غزير', 'rain'],
+    66: ['مطر متجمد', 'rain'], 67: ['مطر متجمد غزير', 'rain'],
+    71: ['ثلج خفيف', 'snow'], 73: ['ثلج', 'snow'], 75: ['ثلج غزير', 'snow'], 77: ['حبيبات ثلج', 'snow'],
+    80: ['زخات مطر خفيفة', 'rain'], 81: ['زخات مطر', 'rain'], 82: ['زخات مطر عنيفة', 'storm'],
+    85: ['زخات ثلج', 'snow'], 86: ['زخات ثلج غزيرة', 'snow'],
+    95: ['عاصفة رعدية', 'storm'], 96: ['عاصفة رعدية مع برَد', 'storm'], 99: ['عاصفة رعدية شديدة', 'storm']
+  };
+
+  var ICONS = {
+    sun: '<circle cx="12" cy="12" r="4.1"/><path d="M12 2.6v2.1M12 19.3v2.1M2.6 12h2.1M19.3 12h2.1M5.4 5.4l1.5 1.5M17.1 17.1l1.5 1.5M18.6 5.4l-1.5 1.5M6.9 17.1l-1.5 1.5"/>',
+    partly: '<circle cx="8.6" cy="8.4" r="3"/><path d="M8.6 3.2v1.5M3.4 8.4H4.9M4.9 4.7l1 1M12.3 4.7l-1 1"/><path d="M9.6 19.4h8.2a3.2 3.2 0 0 0 .2-6.4 4.7 4.7 0 0 0-8.9-.6 3.5 3.5 0 0 0 .5 7z"/>',
+    cloud: '<path d="M7.2 18.4h9.9a3.4 3.4 0 0 0 .3-6.8 4.9 4.9 0 0 0-9.3-.6 3.7 3.7 0 0 0-.9 7.4z"/>',
+    fog: '<path d="M7.2 14.6h9.9a3.4 3.4 0 0 0 .3-6.8 4.9 4.9 0 0 0-9.3-.6 3.7 3.7 0 0 0-.9 7.4z"/><path d="M5.4 18.2h13.2M7.6 21h9"/>',
+    drizzle: '<path d="M7.2 14.6h9.9a3.4 3.4 0 0 0 .3-6.8 4.9 4.9 0 0 0-9.3-.6 3.7 3.7 0 0 0-.9 7.4z"/><path d="M9.4 17.4v1.9M12.4 17.4v1.9M15.4 17.4v1.9"/>',
+    rain: '<path d="M7.2 14.2h9.9a3.4 3.4 0 0 0 .3-6.8 4.9 4.9 0 0 0-9.3-.6 3.7 3.7 0 0 0-.9 7.4z"/><path d="M8.6 16.8l-1 3.4M12.4 16.8l-1 3.4M16.2 16.8l-1 3.4"/>',
+    snow: '<path d="M7.2 14.2h9.9a3.4 3.4 0 0 0 .3-6.8 4.9 4.9 0 0 0-9.3-.6 3.7 3.7 0 0 0-.9 7.4z"/><path d="M9 17.4v3.2M7.6 18.4l2.8 1.2M10.4 18.4l-2.8 1.2M15 17.4v3.2M13.6 18.4l2.8 1.2M16.4 18.4l-2.8 1.2"/>',
+    storm: '<path d="M7.2 13.8h9.9a3.4 3.4 0 0 0 .3-6.8 4.9 4.9 0 0 0-9.3-.6 3.7 3.7 0 0 0-.9 7.4z"/><path d="M13.2 15.4l-2.6 3.8h2.6l-1.6 2.8 4-4.2h-2.6z"/>'
+  };
+
+  function iconSVG(key) {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[key] || ICONS.cloud) + '</svg>';
+  }
+
+  var DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  function describe(code) {
+    return WMO[code] || ['حالة غير معروفة', '🌡️'];
+  }
+  function round(n) { return Math.round(n); }
+  function fmt(n, digits) {
+    if (n === null || n === undefined || !isFinite(n)) return '—';
+    return Number(n).toFixed(digits === undefined ? 0 : digits);
+  }
+  function parseDay(str) {
+    var p = String(str).split('-');
+    return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+  }
+  function dayLabel(date) { return DAYS[date.getDay()]; }
+  function shortDate(date) {
+    return date.getDate() + '/' + (date.getMonth() + 1);
+  }
+
+  // fetch with a hard timeout via AbortController
+  function getJSON(url, ms) {
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, ms || 9000);
+    return fetch(url, { signal: controller.signal })
+      .then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      })
+      .finally(function () { clearTimeout(timer); });
+  }
+
+  function geocode(name) {
+    var url = 'https://geocoding-api.open-meteo.com/v1/search?name=' +
+      encodeURIComponent(name) + '&count=5&language=ar&format=json';
+    return getJSON(url, 9000).then(function (data) {
+      if (!data || !data.results || !data.results.length) return null;
+      var hit = data.results[0];
+      return {
+        name: hit.name,
+        region: [hit.admin1 && hit.admin1 !== hit.name ? hit.admin1 : null, hit.country].filter(Boolean).join('، '),
+        lat: hit.latitude,
+        lon: hit.longitude
+      };
+    });
+  }
+
+  function forecast(place) {
+    var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + place.lat +
+      '&longitude=' + place.lon +
+      '&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m' +
+      '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum' +
+      '&timezone=auto&forecast_days=6';
+    return getJSON(url, 9000).then(function (data) {
+      if (!data || !data.current || !data.daily) throw new Error('رد غير متوقع من الخدمة');
+      var daily = [];
+      for (var i = 1; i < data.daily.time.length && daily.length < 5; i++) {
+        daily.push({
+          date: parseDay(data.daily.time[i]),
+          code: data.daily.weather_code[i],
+          max: data.daily.temperature_2m_max[i],
+          min: data.daily.temperature_2m_min[i],
+          rain: data.daily.precipitation_sum[i]
+        });
+      }
+      return {
+        place: place,
+        current: {
+          temp: data.current.temperature_2m,
+          feels: data.current.apparent_temperature,
+          humidity: data.current.relative_humidity_2m,
+          wind: data.current.wind_speed_10m,
+          rain: data.current.precipitation,
+          code: data.current.weather_code
+        },
+        daily: daily,
+        demo: false
+      };
+    });
+  }
+
+  // Demo data goes through the exact same render path, so a failed request never leaves a blank page.
+  function demoModel(place) {
+    var base = new Date();
+    var pattern = [
+      { code: 0, max: 25, min: 15, rain: 0 },
+      { code: 2, max: 23, min: 14, rain: 0 },
+      { code: 61, max: 20, min: 13, rain: 2.4 },
+      { code: 3, max: 21, min: 12, rain: 0.3 },
+      { code: 1, max: 24, min: 14, rain: 0 }
+    ];
+    return {
+      place: place || { name: 'القاهرة', region: 'مصر' },
+      current: { temp: 24, feels: 23, humidity: 48, wind: 12, rain: 0, code: 1 },
+      daily: pattern.map(function (d, i) {
+        return {
+          date: new Date(base.getFullYear(), base.getMonth(), base.getDate() + i + 1),
+          code: d.code, max: d.max, min: d.min, rain: d.rain
+        };
+      }),
+      demo: true
+    };
+  }
+
+  function render(model) {
+    var cur = model.current;
+    var desc = describe(cur.code);
+
+    var currentBox = $('currentBox');
+    currentBox.textContent = '';
+
+    var grid = document.createElement('div');
+    grid.className = 'current';
+
+    var left = document.createElement('div');
+    var place = document.createElement('p');
+    place.className = 'place';
+    place.textContent = model.place.name + (model.place.region ? ' · ' + model.place.region : '');
+    var temp = document.createElement('p');
+    temp.className = 'temp';
+    temp.textContent = fmt(cur.temp) + '°';
+    var cond = document.createElement('p');
+    cond.className = 'cond';
+    cond.textContent = desc[0];
+    left.appendChild(place); left.appendChild(temp); left.appendChild(cond);
+
+    var icon = document.createElement('div');
+    icon.className = 'big-icon';
+    icon.innerHTML = iconSVG(desc[1]);
+
+    grid.appendChild(left); grid.appendChild(icon);
+
+    var details = document.createElement('div');
+    details.className = 'details';
+    [
+      ['بتحس كأنها', fmt(cur.feels) + '°'],
+      ['الرطوبة', fmt(cur.humidity) + '%'],
+      ['الرياح', fmt(cur.wind) + ' كم/س'],
+      ['المطر', fmt(cur.rain, 1) + ' مم']
+    ].forEach(function (pair) {
+      var box = document.createElement('div');
+      box.className = 'detail';
+      var label = document.createElement('span');
+      label.textContent = pair[0];
+      var value = document.createElement('strong');
+      value.textContent = pair[1];
+      box.appendChild(label); box.appendChild(value);
+      details.appendChild(box);
+    });
+    currentBox.appendChild(grid);
+    currentBox.appendChild(details);
+
+    var fc = $('forecast');
+    fc.textContent = '';
+    model.daily.forEach(function (d) {
+      var info = describe(d.code);
+      var card = document.createElement('div');
+      card.className = 'day';
+
+      var name = document.createElement('div');
+      name.className = 'name';
+      name.textContent = dayLabel(d.date);
+      var date = document.createElement('div');
+      date.className = 'date';
+      date.textContent = shortDate(d.date);
+      var ic = document.createElement('div');
+      ic.className = 'icon';
+      ic.innerHTML = iconSVG(info[1]);
+      var max = document.createElement('div');
+      max.className = 'max';
+      max.textContent = fmt(d.max) + '°';
+      var min = document.createElement('div');
+      min.className = 'min';
+      min.textContent = 'الصغرى ' + fmt(d.min) + '°';
+      var rain = document.createElement('div');
+      rain.className = 'rain';
+      rain.textContent = d.rain > 0 ? 'مطر ' + fmt(d.rain, 1) + ' مم' : ' ';
+
+      card.appendChild(name); card.appendChild(date); card.appendChild(ic);
+      card.appendChild(max); card.appendChild(min); card.appendChild(rain);
+      fc.appendChild(card);
+    });
+
+    $('updated').textContent = 'آخر تحديث ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function setStatus(text, kind) {
+    var box = $('status');
+    box.textContent = text || '';
+    box.className = 'status' + (text ? ' show ' + kind : '');
+  }
+
+  function setLoading(on) {
+    $('searchBtn').disabled = on;
+    $('searchBtn').textContent = on ? '…' : 'بحث';
+  }
+
+  function fail(place, reason) {
+    setStatus('مش قادر أجيب بيانات الطقس دلوقتي (' + reason + '). دي بيانات تجريبية عشان الصفحة تفضل شغالة — جرّب تاني بعد شوية.', 'error');
+    render(demoModel(place));
+  }
+
+  function search(name) {
+    var query = String(name || '').trim();
+    if (!query) { setStatus('اكتب اسم مدينة الأول.', 'error'); return; }
+
+    setLoading(true);
+    setStatus('بجيب بيانات ' + query + '…', 'info');
+
+    geocode(query)
+      .then(function (place) {
+        if (!place) {
+          setStatus('مش لاقي مدينة بالاسم ده. جرّب تكتبها بالإنجليزي أو بشكل أقرب.', 'error');
+          return null;
+        }
+        return forecast(place).then(function (model) {
+          render(model);
+          setStatus('', '');
+          return model;
+        }, function (err) {
+          fail(place, err && err.name === 'AbortError' ? 'انتهت مدة الانتظار' : (err.message || 'خطأ في الشبكة'));
+        });
+      }, function (err) {
+        fail(null, err && err.name === 'AbortError' ? 'انتهت مدة الانتظار' : (err.message || 'خطأ في الشبكة'));
+      })
+      .catch(function (err) {
+        fail(null, err && err.message ? err.message : 'خطأ غير متوقع');
+      })
+      .finally(function () { setLoading(false); });
+  }
+
+  // ---- wiring ----
+  var chips = $('chips');
+  QUICK.forEach(function (c) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip';
+    b.textContent = c.label;
+    b.addEventListener('click', function () {
+      $('cityInput').value = c.label;
+      search(c.query);
+    });
+    chips.appendChild(b);
+  });
+
+  $('searchForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    search($('cityInput').value);
+  });
+
+  // first paint: Cairo live, with demo fallback handled inside search()
+  $('cityInput').value = 'القاهرة';
+  search('Cairo');
+})();
+</script>
+</body>
+</html>
